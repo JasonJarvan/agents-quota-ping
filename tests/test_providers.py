@@ -10,6 +10,7 @@ from agents_quota_ping.config import load_config
 from agents_quota_ping.providers import (
     CommandTier,
     build_agy_claude_tier1,
+    build_agy_tier1,
     discover_agy_claude_fallbacks,
     discover_agy_fallbacks,
     execute_with_fallback,
@@ -147,14 +148,25 @@ class ProviderExecutionTests(unittest.TestCase):
                 0,
                 "gemini-4-argon-low Argon\n"
                 "claude-opus-5-5-low Claude\n"
-                "gemini-4-hydrogen-low Hydrogen\n"
-                "gemini-3.8-flash-medium FlashMed\n",
+                "gemini-pro-orchestrator Orchestrator (Carbon)\n"
+                "gemini-4-carbon-low Carbon\n"
+                "gemini-4-neon-low Neon\n"
+                "gemini-4-hydrogen-medium HydrogenMed\n"
+                "gemini-4-hydrogen-low Hydrogen\n",
                 "",
                 False,
             )
 
         tiers = discover_agy_fallbacks(self.cfg, fake_run, self.workdir, {})
-        self.assertEqual([t.model for t in tiers], ["gemini-3.8-flash-medium", "gemini-4-hydrogen-low", "default"])
+        self.assertEqual([t.model for t in tiers], ["gemini-4-hydrogen-medium", "gemini-4-neon-low", "default"])
+        for t in tiers[:2]:
+            self.assertNotIn("--effort", t.argv)
+
+    def test_agy_tier1_uses_hydrogen_low_without_effort_flag(self) -> None:
+        t1 = build_agy_tier1(self.cfg)
+        self.assertEqual(t1.model, "gemini-4-hydrogen-low")
+        self.assertEqual(t1.argv[t1.argv.index("--model") + 1], "gemini-4-hydrogen-low")
+        self.assertNotIn("--effort", t1.argv)
 
     def test_preflight_skips_exhausted_and_active_but_pings_unused(self) -> None:
         now = datetime(2026, 11, 17, 12, 2, 0, tzinfo=timezone.utc)
@@ -212,23 +224,23 @@ class ProviderExecutionTests(unittest.TestCase):
 
     def test_agy_claude_tier1_and_pool2_only_fallbacks(self) -> None:
         t1 = build_agy_claude_tier1(self.cfg)
-        self.assertEqual(t1.model, "gpt-oss-120b-medium")
+        self.assertEqual(t1.model, "claude-sonnet-5-5-low")
+        self.assertEqual(t1.argv[t1.argv.index("--model") + 1], "claude-sonnet-5-5-low")
         self.assertNotIn("--effort", t1.argv)
 
         def fake_models_ok(_argv, _env, _cwd, _timeout):
             return (
                 0,
-                "gemini-3.8-flash-low Flash\n"
+                "gemini-4-hydrogen-low Hydrogen\n"
                 "claude-opus-5-5-low Opus\n"
                 "claude-sonnet-5-5-medium SonnetMed\n"
-                "claude-sonnet-5-5-low SonnetLow\n"
-                "gpt-oss-120b-medium GPT\n",
+                "claude-sonnet-5-5-low SonnetLow\n",
                 "",
                 False,
             )
 
         tiers = discover_agy_claude_fallbacks(self.cfg, fake_models_ok, self.workdir, {})
-        self.assertEqual([t.model for t in tiers], ["claude-sonnet-5-5-low", "claude-sonnet-5-5-medium"])
+        self.assertEqual([t.model for t in tiers], ["claude-sonnet-5-5-medium", "claude-opus-5-5-low"])
         for t in tiers:
             self.assertNotIn("--effort", t.argv)
             self.assertNotEqual(t.model, "default")
@@ -237,17 +249,17 @@ class ProviderExecutionTests(unittest.TestCase):
             return 1, "", "offline", False
 
         static_tiers = discover_agy_claude_fallbacks(self.cfg, fake_models_fail, self.workdir, {})
-        self.assertEqual([t.model for t in static_tiers], ["claude-sonnet-5-5-low"])
+        self.assertEqual([t.model for t in static_tiers], ["claude-sonnet-5-5-medium"])
 
-    def test_run_single_provider_agy_claude_falls_back_after_sunset(self) -> None:
+    def test_run_single_provider_agy_claude_falls_back_when_tier1_retired(self) -> None:
         calls: list[list[str]] = []
 
         def fake_run(argv, _env, _cwd, _timeout):
             calls.append(argv)
             if argv[1:] == ["models"]:
-                return 0, "claude-sonnet-5-5-low Claude Sonnet 5.5 (Low)\n", "", False
-            if "gpt-oss-120b-medium" in argv:
-                return 1, "", "error: unknown model gpt-oss-120b-medium", False
+                return 0, "claude-sonnet-5-5-medium Claude Sonnet 5.5 (Medium)\n", "", False
+            if "claude-sonnet-5-5-low" in argv:
+                return 1, "", "error: unknown model claude-sonnet-5-5-low", False
             return (
                 0,
                 '{"status":"SUCCESS","usage":{"input_tokens":100,"output_tokens":4,"cache_read_tokens":40,"total_tokens":104}}',
@@ -272,7 +284,7 @@ class ProviderExecutionTests(unittest.TestCase):
         self.assertEqual(res.provider, "Antigravity (Claude/GPT)")
         self.assertEqual(res.status, "degraded")
         self.assertEqual(res.tier, 2)
-        self.assertEqual(res.model, "claude-sonnet-5-5-low")
+        self.assertEqual(res.model, "claude-sonnet-5-5-medium")
         self.assertEqual(len(calls), 3)
 
     def test_transient_uses_10min_exponential_backoff_window_without_escalating(self) -> None:

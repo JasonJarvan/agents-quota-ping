@@ -180,25 +180,20 @@ def pick_codex_fallback_models(cache_path: Path, exclude: set[str] | None = None
     return [str(m["slug"]) for m in visible]
 
 
-def _agy_pool1_rank(slug: str) -> tuple[int, str]:
+# Cheapest first: Flash (legacy), Hydrogen (Gemini 4 executor), Neon, Carbon (orchestrator).
+_AGY_POOL1_FAMILIES = ("flash", "hydrogen", "neon", "carbon")
+_AGY_EFFORT_SUFFIXES = ("-low", "-medium", "-high", "-xhigh")
+
+
+def _agy_pool1_rank(slug: str) -> tuple[int, int, str]:
     lower = slug.lower()
-    if "flash" in lower:
-        if lower.endswith("-low"):
-            return (0, lower)
-        if lower.endswith("-medium"):
-            return (1, lower)
-        return (2, lower)
-    if "hydrogen" in lower:
-        if lower.endswith("-low"):
-            return (3, lower)
-        if lower.endswith("-medium"):
-            return (4, lower)
-        return (5, lower)
-    return (9, lower)
+    family = next((i for i, fam in enumerate(_AGY_POOL1_FAMILIES) if fam in lower), len(_AGY_POOL1_FAMILIES))
+    effort = next((i for i, suf in enumerate(_AGY_EFFORT_SUFFIXES) if lower.endswith(suf)), len(_AGY_EFFORT_SUFFIXES))
+    return (family, effort, lower)
 
 
 def pick_agy_pool1_models(models_output: str, exclude: set[str] | None = None) -> list[str]:
-    """Parse `agy models` output and return only Pool 1 (Flash/Hydrogen) models."""
+    """Parse `agy models` output and return only Pool 1 (Gemini) models, cheapest first."""
     excluded = exclude or set()
     cleaned = strip_ansi(models_output)
     candidates: list[str] = []
@@ -215,7 +210,7 @@ def pick_agy_pool1_models(models_output: str, exclude: set[str] | None = None) -
             continue
         if any(bad in lower for bad in ("argon", "orchestrator", "claude", "gpt", "oss")):
             continue
-        if "flash" in lower or "hydrogen" in lower:
+        if any(fam in lower for fam in _AGY_POOL1_FAMILIES):
             candidates.append(slug)
     candidates.sort(key=_agy_pool1_rank)
     return candidates

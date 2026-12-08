@@ -77,6 +77,31 @@ class ClassifyTests(unittest.TestCase):
         picked = pick_agy_pool1_models(raw, exclude={"gemini-3.8-flash-low"})
         self.assertEqual(picked, ["gemini-3.8-flash-medium", "gemini-4-hydrogen-low"])
 
+    def test_pick_agy_pool1_models_ranks_gemini4_executor_before_orchestrator(self) -> None:
+        # Live `agy models` listing after the Flash family left the CLI (2026-12-08).
+        raw = (
+            "Fetching available models...\n"
+            "gemini-4-neon-high\tGemini 4 Neon (High)\n"
+            "gemini-4-neon-low\tGemini 4 Neon (Low)\n"
+            "gemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n"
+            "gemini-4-carbon-low\tGemini 4 Carbon (Low)\n"
+            "gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\n"
+            "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n"
+            "gemini-pro-orchestrator-neon\tOrchestrator (Neon)\n"
+            "gemini-pro-orchestrator\tOrchestrator (Carbon)\n"
+            "claude-sonnet-5-5-low\tClaude Sonnet 5.5 (Low)\n"
+        )
+        self.assertEqual(
+            pick_agy_pool1_models(raw, exclude={"gemini-4-hydrogen-low"}),
+            [
+                "gemini-4-hydrogen-medium",
+                "gemini-4-neon-low",
+                "gemini-4-neon-high",
+                "gemini-4-carbon-low",
+                "gemini-4-carbon-medium",
+            ],
+        )
+
     def test_pick_agy_pool2_models_ranks_cheapest_and_excludes_gemini(self) -> None:
         raw = (
             "gemini-4-neon-low               Gemini 4 Neon (Low)\n"

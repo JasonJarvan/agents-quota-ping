@@ -538,17 +538,26 @@ def _agy_effort_args(model: str) -> list[str]:
     return ["--effort", "low"]
 
 
+# Cheapest live `agy models` slug per pool (re-checked 2026-12-08, CLI 1.5.25).
+# Pool 1: the Flash family left the CLI; Hydrogen is the executor-only (Flash-class)
+# Gemini 4 model, Neon and Carbon are orchestrator-class. Pool 2: GPT-OSS retired;
+# Sonnet is the executor-class Claude model, Opus the orchestrator.
+AGY_POOL1_TIER1_MODEL = "gemini-4-hydrogen-low"
+AGY_POOL2_TIER1_MODEL = "claude-sonnet-5-5-low"
+AGY_POOL2_STATIC_FALLBACK_MODEL = "claude-sonnet-5-5-medium"
+
+
 def build_agy_tier1(cfg: AppConfig) -> CommandTier:
-    """Build Tier 1 command for Antigravity Pool 1 (Flash + Hydrogen)."""
+    """Build Tier 1 command for Antigravity Pool 1 (Gemini models)."""
+    model = AGY_POOL1_TIER1_MODEL
     return CommandTier(
         tier=1,
-        model="gemini-3.8-flash-low",
+        model=model,
         argv=[
             cfg.agy_bin,
             "--model",
-            "gemini-3.8-flash-low",
-            "--effort",
-            "low",
+            model,
+            *_agy_effort_args(model),
             "--disable-slash-commands",
             "--mode",
             "plan",
@@ -559,25 +568,26 @@ def build_agy_tier1(cfg: AppConfig) -> CommandTier:
             "-p",
             "Reply OK only. Do not use any tools.",
         ],
-        note="Pool 1 cheapest model (Flash shares quota with Hydrogen)",
+        note="Pool 1 cheapest model (Hydrogen is the Flash-class Gemini 4 executor)",
     )
 
 
 def build_agy_claude_tier1(cfg: AppConfig) -> CommandTier:
-    """Build Tier 1 command for Antigravity Pool 2 (Claude / GPT-OSS).
+    """Build Tier 1 command for Antigravity Pool 2 (Claude / GPT).
 
-    ``gpt-oss-120b-medium`` shares the Claude/GPT 5h quota pool at ~0.0025% per ping
-    (~400x cheaper than ``claude-sonnet-5-5-low``). Its slug already pins ``medium``
-    so ``--effort`` must be omitted. Once retired (scheduled 2026-11-30), Tier 2
-    automatically falls back to ``claude-sonnet-5-5-low``.
+    ``gpt-oss-120b-medium`` left the CLI, so the cheapest live Pool 2 slug is
+    ``claude-sonnet-5-5-low``. Its slug already pins the effort, so ``--effort``
+    must be omitted.
     """
+    model = AGY_POOL2_TIER1_MODEL
     return CommandTier(
         tier=1,
-        model="gpt-oss-120b-medium",
+        model=model,
         argv=[
             cfg.agy_bin,
             "--model",
-            "gpt-oss-120b-medium",
+            model,
+            *_agy_effort_args(model),
             "--disable-slash-commands",
             "--mode",
             "plan",
@@ -588,7 +598,7 @@ def build_agy_claude_tier1(cfg: AppConfig) -> CommandTier:
             "-p",
             "Reply OK only. Do not use any tools.",
         ],
-        note="Pool 2 cheapest model (GPT-OSS shares quota with Claude; falls back to claude-sonnet-5-5-low)",
+        note="Pool 2 cheapest model (Sonnet Low; falls back to the next cheapest Claude slug)",
     )
 
 
@@ -602,7 +612,7 @@ def discover_agy_fallbacks(
     rc, stdout, stderr, timed_out = run_cmd([cfg.agy_bin, "models"], env, workdir, 20)
     tiers: list[CommandTier] = []
     if rc == 0 and not timed_out:
-        models = pick_agy_pool1_models(stdout + "\n" + stderr, exclude={"gemini-3.8-flash-low"})
+        models = pick_agy_pool1_models(stdout + "\n" + stderr, exclude={AGY_POOL1_TIER1_MODEL})
         for model in models[:2]:
             tiers.append(
                 CommandTier(
@@ -646,9 +656,9 @@ def discover_agy_claude_fallbacks(
     rc, stdout, stderr, timed_out = run_cmd([cfg.agy_bin, "models"], env, workdir, 20)
     models: list[str] = []
     if rc == 0 and not timed_out:
-        models = pick_agy_pool2_models(stdout + "\n" + stderr, exclude={"gpt-oss-120b-medium"})
+        models = pick_agy_pool2_models(stdout + "\n" + stderr, exclude={AGY_POOL2_TIER1_MODEL})
     if not models:
-        models = ["claude-sonnet-5-5-low"]
+        models = [AGY_POOL2_STATIC_FALLBACK_MODEL]
 
     tiers: list[CommandTier] = []
     for model in models[:2]:

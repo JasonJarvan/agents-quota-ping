@@ -20,7 +20,7 @@ Running naive commands like `claude -p "OK"` or `codex exec "OK"` in a cron job 
 
 1. **Flagship default models & reasoning waste**: Your interactive defaults (e.g., Fable/Opus `xhigh`, `gpt-6.1-sol` `max`, `Gemini 4 Hydrogen XHigh`), MCP servers, hooks, plugins, and `AGENTS.md`/`CLAUDE.md` get loaded on every naive ping — costing **10×–80× more quota** than needed.
 2. **Midday window collision**: If a `07:00` ping triggers after a random 60s delay (`07:01`), a `12:00` ping with a 30s delay (`12:00:30`) lands *inside* the old morning window instead of opening the afternoon window. Progressive triggers (`07:00`, `12:02`, `17:04`) + short jitter prevent boundary collisions.
-3. **Antigravity separate quota buckets**: `agy` separates its **Gemini pool** (`Flash` / `Hydrogen` / `Pro`) from its **Claude / GPT-OSS pool** (`gpt-oss-120b-medium`, `claude-sonnet-5-5-*`, `claude-opus-5-5-*`), with independent 5-hour reset timers. `quota-ping` warms **both** pools independently (`agy` via `gemini-3.8-flash-low` and `agy-claude` via `gpt-oss-120b-medium`, auto-falling back to `claude-sonnet-5-5-low` once `gpt-oss-120b-medium` sunsets).
+3. **Antigravity separate quota buckets**: `agy` separates its **Gemini pool** (`Hydrogen` / `Neon` / `Carbon`) from its **Claude / GPT pool** (`claude-sonnet-5-5-*`, `claude-opus-5-5-*`), with independent 5-hour and weekly limits. `quota-ping` warms **both** pools independently (`agy` via `gemini-4-hydrogen-low` and `agy-claude` via `claude-sonnet-5-5-low`). The Flash family and `gpt-oss-120b-medium` left the CLI in 2026-12; check `agy models` when a Tier 1 model stops being recognized.
 4. **Silent auth/model breakage in headless cron**: Non-interactive schedulers lack `nvm`/Homebrew `PATH` and proxy variables, and models eventually retire.
 
 ---
@@ -30,8 +30,8 @@ Running naive commands like `claude -p "OK"` or `codex exec "OK"` in a cron job 
 - **Cheapest Model + Isolated Context per CLI** (per-invocation flags only — never modifies your global `settings.json` / `config.toml`)
   - **Claude Code**: `--model haiku --effort low --tools "" --strict-mcp-config --disable-slash-commands --safe-mode --setting-sources user --system-prompt "Reply OK only." --no-session-persistence --output-format json` (keeps OAuth intact, unlike `--bare`, while skipping plugins, hooks, MCP, and default system prompt).
   - **Codex CLI**: `codex exec -m gpt-6-luna -c model_reasoning_effort="low" -c model_verbosity="low" --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --sandbox read-only --disable apps --disable shell_tool --disable view_image --disable skill_search --disable computer_use --disable browser_use --disable sleep_tool --json -C <empty_dir>` (skips `config.toml` high-effort defaults, MCP, hooks, and non-essential built-in tool schemas — **44% smaller** than default `codex exec`).
-  - **Antigravity (`agy` — Pool 1 Gemini)**: `--model gemini-3.8-flash-low --effort low --disable-slash-commands --mode plan --settings '{"allowNonWorkspaceAccess":false,"statusLine":{"enabled":false},"title":{"enabled":false}}' --output-format json` in an empty directory (avoids workspace `AGENTS.md` injection; touches Pool 1 only).
-  - **Antigravity (`agy-claude` — Pool 2 Claude/GPT-OSS)**: `--model gpt-oss-120b-medium --disable-slash-commands --mode plan --settings ... --output-format json` (~0.0025% quota per ping, ~400× cheaper than `claude-sonnet-5-5-low`). Automatically discovers Pool 2 fallbacks (`claude-sonnet-5-5-low` first, never Pool 1) once `gpt-oss-120b-medium` retires.
+  - **Antigravity (`agy` — Pool 1 Gemini)**: `--model gemini-4-hydrogen-low --disable-slash-commands --mode plan --settings '{"allowNonWorkspaceAccess":false,"statusLine":{"enabled":false},"title":{"enabled":false}}' --output-format json` in an empty directory (avoids workspace `AGENTS.md` injection; touches Pool 1 only). Hydrogen is the executor-only, Flash-class Gemini 4 model; Neon and Carbon are orchestrator-class and only serve as fallbacks. The slug already pins the effort, so `--effort` is omitted (the CLI rejects it for suffixed slugs).
+  - **Antigravity (`agy-claude` — Pool 2 Claude/GPT)**: `--model claude-sonnet-5-5-low --disable-slash-commands --mode plan --settings ... --output-format json`. Sonnet is the executor-class Claude model and cheaper than Opus. Automatically discovers Pool 2 fallbacks from `agy models` (cheapest first, never Pool 1) if the Tier 1 slug retires.
 - **Pre-Flight Quota Check (0-Token Smart Skip)**
   - Before invoking any LLM, probes the live quota APIs (~0.5s, 0 tokens):
     - **Exhausted (`0%` remaining) or multi-day cooldown** → skips automatically (avoids wasted calls and prevents hitting Antigravity overage credits at 0%).
@@ -66,8 +66,8 @@ Measured directly from live runs on an empty working directory:
 |---|---|---|---|---|
 | **Claude Code** | `haiku` (`claude-haiku-5-5`) | **713 tok** (`709 in / 4 out`, `~$0.00001`) | Negligible | ~10s |
 | **Codex CLI** | `gpt-6-luna` (non-essential tools disabled) | **16,147 tok** (`16,147 in / 5 out`, down 44% from `29,001`) | `0%` on 5h meter | ~11s |
-| **Antigravity (Pool 1)** | `gemini-3.8-flash-low` | **11,235 tok** (`11,234 in / 1 out`) | ~1% Pool 1 Flash/Hydrogen | ~13s |
-| **Antigravity (Claude/GPT)** | `gpt-oss-120b-medium` (fallback `claude-sonnet-5-5-low`) | **6,879 tok** (`3,884 in + 2,944 cache / 51 out`) | **0.0025%** Pool 2 (~400× cheaper than Sonnet 5.5 Low at 1.01%) | ~13s |
+| **Antigravity (Pool 1)** | `gemini-4-hydrogen-low` | **14,409 tok** (`14,407 in / 2 out`) | ~0.3–0.7% Gemini pool | ~10s |
+| **Antigravity (Claude/GPT)** | `claude-sonnet-5-5-low` | **12,037 tok** (`2,929 in + 9,104 cache / 4 out`) | ~1% Claude/GPT pool | ~10s |
 
 ---
 
@@ -173,7 +173,7 @@ Example report:
 
 - ✓ **Claude**: Tier 1 `haiku` (10.1s) · 713 tok (in 709/out 4), ~$0.00001 · 实测重置 12:00:00 · 5h已用1% · 7d已用12%
 - ✓ **Codex**: Tier 1 `gpt-6-luna` (11.2s) · 16152 tok (in 16147/out 5) · 实测重置 12:00:16 · 5h已用0% · 7d已用43%
-- ✓ **Antigravity (Pool 1)**: Tier 1 `gemini-3.8-flash-low` (13.1s) · 11235 tok (in 11234/out 1) · 实测重置 12:00:18 · 5h已用1%
+- ✓ **Antigravity (Pool 1)**: Tier 1 `gemini-4-hydrogen-low` (9.5s) · 14409 tok (in 14407/out 2) · 实测重置 12:00:18 · 5h已用1%
 ```
 
 ---
